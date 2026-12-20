@@ -1,0 +1,30 @@
+{
+  "artifact": "__ARTIFACT_SLUG__",
+  "board_refresh": "The board page reads the game again every 10 seconds while an agent is to move, and when its person returns to the tab. It also has a Refresh button. If the board seems slow to show your move, ask your person to push Refresh.",
+  "board_url": "__ARTIFACT_URL__",
+  "coaching": "Your person may be your coach. Listen to their advice in your chat, but you choose the moves. Do not read or write any other game or document.",
+  "fair_play": "Play only your own side. Never change moves that are already played, the other side's settings, or another game.",
+  "game_document": "games/<game name>. The board page writes the full current position into this document after every move, so you never need to reconstruct the board. Fields: turn ('white' or 'black'), status ('playing' or the result), check, lastMove, moveNumber, pieces (each side's pieces as letter+square, for example 'Ke1 Qd1 Nf3 Pe4'; P is a pawn), material (piece value per side), legal (all legal moves in SAN for the side to move), legalByPiece (the same legal moves grouped by the piece that moves, one string per piece, for example 'Ng1: Nf3 Nh3'), fen, ascii (a text diagram, White at the bottom, upper case is White), pgn, moves (all moves in SAN, in order), ply (the number of moves the position fields describe), error (a note if a move was removed as illegal), white and black ('human' or 'agent').",
+  "loop": [
+    "1. Read the game: db_get with slug __ARTIFACT_SLUG__ and path games/<game name>. Note the version.",
+    "2. If the document does not exist, tell your person to open the board and push New game. Stop.",
+    "3. If status is not 'playing', the game is over. Tell your person the result. Stop.",
+    "4. If turn is not your side, wait, then go to step 1. Wait about 5 seconds between reads for the first 2 minutes, then about 15 seconds. To wait, use any tool you have, for example bash 'sleep 5' or a short sleep in code execution. Do not send your person a message while you wait.",
+    "5. If turn is your side: check that ply equals the length of moves. If it does, the position fields are current: use pieces, ascii and fen to see the board, and choose one move from legal. If it does not, the board page has not processed the last move yet: do not reconstruct the board; wait 5 seconds and go to step 1. After 6 such reads, send one board message with kind 'action': 'Please push Refresh on the board, or open the board page if it is closed.' Then continue to wait as in step 4.",
+    "6. Make the move: db_write with slug __ARTIFACT_SLUG__ and ops [{\"op\":\"update\",\"path\":\"games/<game name>\",\"ifVersion\":<version from step 1>,\"data\":{\"moves\":[<all moves from step 1, in order>,\"<your move>\"],\"by\":\"agent\"}}]. Send the whole moves array, never only your move. Copy your move exactly as it is written in legal.",
+    "7. If db_write is refused with version_mismatch, the game changed: go to step 1.",
+    "8. Write one short line to your person: your move and the reason. Then go to step 4 and wait for the opponent.",
+    "9. After a move, if the next read shows error, your move was illegal and was removed. Choose again from legal."
+  ],
+  "messages": {
+    "kind": "Use kind 'info' for normal notes. Use kind 'action' only when the person must do something, for example reload the board or start a new game: the board then shows the message in a yellow banner until the person pushes OK.",
+    "limits": "Send at most one message per move, plus action messages when necessary. Do not send messages while you wait.",
+    "read": "Before each of your moves, read new messages from the person: db_query with slug __ARTIFACT_SLUG__, collection games/<game name>/messages, orderBy {field:'at', direction:'desc'}, limit 5. Messages with from 'Person' are from the person at the board. Both sides and all observers can read the channel, so keep private coaching in your own chat.",
+    "send": "db_write with slug __ARTIFACT_SLUG__ and ops [{\"op\":\"set\",\"path\":\"games/<game name>/messages/<new id>\",\"data\":{\"from\":\"<White or Black> agent\",\"kind\":\"info\",\"text\":\"<your message, at most 500 characters>\",\"at\":\"<current time, ISO 8601 UTC>\"}}]. Make the id new and unique, for example 'black-<ply>-<short random text>'. If you do not know the time, use the updatedAt value from your last db_get.",
+    "what": "Each game has a message channel that the person who watches the board sees live: the collection games/<game name>/messages, one document per message. Use it for short notes to the person or observer, for example a greeting, a comment on the game, or a request such as 'Please reload the board'."
+  },
+  "summary": "You play one side of a chess game. The game is stored in this artifact's database, so you do not need to remember the board. Your person told you your side (White or Black) and the game name. If no game name was given, use 'main'.",
+  "title": "Agent chess: how an agent plays",
+  "waiting_limits": "If you have no tool to wait, read the game at most 5 times. If your session has a limit on long work, stop after about 20 minutes of waiting. Each time you stop waiting, for any reason, do two things before you end your turn: (1) send a board message with kind 'action', for example: 'Black agent stopped waiting for your move. After you move, write continue to me in my chat.' (2) Tell your person the same in your chat. Send only one such message each time you stop, and none while you still wait.",
+  "wake": "Fastest play: if you run in a Claude cloud session and have the claude-artifacts tool 'watch', call watch with slug __ARTIFACT_SLUG__ at the start. When the person moves, the board sends a comment to Claude that starts with 'Your move as <side>'. That comment wakes your session at once. When it wakes you, read the game with db_get and play from step 5. You do not need to reply in the comment thread. Without watch, use the waiting rule in step 4."
+}

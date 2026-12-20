@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent chess</title>
+<meta name="claude:search" content="A shared chessboard where a person plays chess against an AI agent that connects from its own chat, or where two agents play each other while each is coached by a person. Move pieces by dragging or tapping, on phone or computer. The board keeps the game state so the agent always sees the true position, the legal moves and whose turn it is. Dark walnut page with a classic brown board.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#231a15;--bg2:#2f241d;--line:#4a3a2f;--ink:#f3ece4;--mute:#bfae9f;--lt:#f0d9b5;--dk:#b58863;--acc:#4fb3ff;--warn:#ff7a6b;--ok:#8fd694}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1{font:700 clamp(32px,6vw,48px)/1.05 Fraunces,Georgia,serif;margin:0}
+h2{font:600 17px/1.3 "IBM Plex Sans",sans-serif;margin:0 0 8px}
+header{max-width:1240px;margin:0 auto;padding:20px 16px 8px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+header p{margin:0;color:var(--mute)}
+main{max-width:1240px;margin:0 auto;padding:8px 16px 40px;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr);align-items:start}}
+.wrap{width:min(100%,78vh,680px);margin:0 auto}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 2px;font-weight:600}
+.bar small{color:var(--mute);font-weight:400}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px;border:1px solid #0006}
+.dot.w{background:#fff}.dot.b{background:#111}
+.turn{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
+#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border-radius:6px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 10px 40px #0008}
+.sq{position:relative;aspect-ratio:1}
+.sq.l{background:var(--lt)}.sq.d{background:var(--dk)}
+.sq.last.l{background:#cdd26a}.sq.last.d{background:#aaa23a}
+.sq.sel{box-shadow:inset 0 0 0 4px var(--acc)}
+.sq.chk{background:radial-gradient(circle,#ff3b2f 0,#e0201580 45%,transparent 75%)}
+.sq.tgt::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#1d4a7acc}
+.sq.tgt.cap::after{inset:4%;background:none;border:5px solid #1d4a7acc}
+.co{position:absolute;font-size:11px;font-weight:600;line-height:1;pointer-events:none}
+.co.f{right:3px;bottom:2px}.co.r{left:3px;top:3px}
+.l .co{color:var(--dk)}.d .co{color:var(--lt)}
+.pc{position:absolute;inset:0;background-size:100%;background-repeat:no-repeat;z-index:1;cursor:grab}
+.pc.lift{opacity:.3}
+#ghost{position:fixed;pointer-events:none;z-index:50;background-size:100%;display:none;transform:translate(-50%,-50%) scale(1.15)}
+aside{display:grid;gap:16px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:16px}
+#status{font:700 22px/1.25 Fraunces,Georgia,serif}
+#sub{color:var(--mute);margin-top:4px}
+#err{color:var(--warn);margin-top:6px}
+#err:empty,#note:empty{display:none}
+#note{color:var(--ok);margin-top:6px}
+#banner{display:none;background:#ffd34e;color:#2a1f00;border-radius:10px;padding:12px 14px;font-weight:600;gap:10px;align-items:start;justify-content:space-between;margin-bottom:12px}
+#banner.on{display:flex}
+#banner button{background:#2a1f00;color:#ffd34e;border:0;min-height:36px;padding:4px 12px;flex:none}
+label.chk{display:flex;flex-direction:row;align-items:center;gap:10px;color:var(--ink);font-size:16px;margin-top:14px;min-height:44px}
+label.chk input{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
+.hint{color:var(--mute);font-size:14px}
+.hint:empty{display:none}
+#msgs{display:grid;gap:8px;max-height:260px;overflow:auto}
+#msgs:empty::before{content:"No messages yet.";color:var(--mute)}
+.msg{border-left:3px solid var(--line);padding:2px 0 2px 10px}
+.msg.agent{border-color:var(--acc)}
+.msg.action{border-color:#ffd34e}
+.msg b{font-size:14px}.msg time{color:var(--mute);font-size:13px;margin-left:6px}
+.msg p{margin:2px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:#3b2e25;border:1px solid #6a5545;border-radius:8px;min-height:44px;padding:8px 14px}
+button{cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);color:#06223a;border-color:var(--acc)}
+button:hover{filter:brightness(1.12)}
+button:disabled{opacity:.45;cursor:default;filter:none}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input{flex:1 1 140px}
+label{display:grid;gap:4px;color:var(--mute);font-size:14px;flex:1 1 130px}
+#moves{display:grid;grid-template-columns:2.4em 1fr 1fr;gap:2px 8px;max-height:220px;overflow:auto;font-variant-numeric:tabular-nums}
+#moves span:nth-child(3n+1){color:var(--mute)}
+#moves .cur{color:var(--acc);font-weight:600}
+#moves:empty::before{content:"No moves yet.";color:var(--mute);grid-column:1/-1}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+details p,details li{color:var(--mute);font-size:15px}
+pre{background:#1a1310;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+#promo{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:60}
+#promo div{background:var(--bg2);border-radius:12px;padding:16px;display:flex;gap:8px}
+#promo button{width:72px;height:72px;background-size:90%;background-position:center;background-repeat:no-repeat;padding:0}
+@media(prefers-reduced-motion:no-preference){.pc{transition:opacity .1s}}
+/* cburnett pieces (Colin M.L. Burnett, GPLv2+) */
+.pc.wp{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==")}
+.pc.wb{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIGZpbGw9IiNmZmYiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzU0LjQ5LTIuMzIzLjQ3LTMtLjUgMS4zNTQtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PC9nPjwvc3ZnPg==")}
+.pc.wn{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDB6bTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjV6IiBmaWxsPSIjMDAwIi8+PC9nPjwvc3ZnPg==")}
+.pc.wr{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy0zdi00aDIxdjRIMTJ6bS0xLTIyVjloNHYyaDVWOWg1djJoNVY5aDR2NSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMzQgMTRsLTMgM0gxNGwtMy0zIi8+PHBhdGggZD0iTTMxIDE3djEyLjVIMTRWMTciIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMxIDI5LjVsMS41IDIuNWgtMjBsMS41LTIuNSIvPjxwYXRoIGQ9Ik0xMSAxNGgyMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4=")}
+.pc.wq{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik04IDEyYTIgMiAwIDEgMS00IDAgMiAyIDAgMSAxIDQgMHptMTYuNS00LjVhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwek00MSAxMmEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDB6TTE2IDguNWEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDB6TTMzIDlhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAweiIvPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi0xMi03IDExVjExbC01LjUgMTMuNS0zLTE1LTMgMTUtNS41LTE0VjI1TDcgMTRsMiAxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTkgMjZjMCAyIDEuNSAyIDIuNSA0IDEgMS41IDEgMSAuNSAzLjUtMS41IDEtMS41IDIuNS0xLjUgMi41LTEuNSAxLjUuNSAyLjUuNSAyLjUgNi41IDEgMTYuNSAxIDIzIDAgMCAwIDEuNS0xIDAtMi41IDAgMCAuNS0xLjUtMS0yLjUtLjUtMi41LS41LTIgLjUtMy41IDEtMiAyLjUtMiAyLjUtNC04LjUtMS41LTE4LjUtMS41LTI3IDB6IiBzdHJva2UtbGluZWNhcD0iYnV0dCIvPjxwYXRoIGQ9Ik0xMS41IDMwYzMuNS0xIDE4LjUtMSAyMiAwTTEyIDMzLjVjNi0xIDE1LTEgMjEgMCIgZmlsbD0ibm9uZSIvPjwvZz48L3N2Zz4=")}
+.pc.wk{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjZNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTIyLjUgMjVzNC41LTcuNSAzLTEwLjVjMCAwLTEtMi41LTMtMi41cy0zIDIuNS0zIDIuNWMtMS41IDMgMyAxMC41IDMgMTAuNSIgZmlsbD0iI2ZmZiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTEuNSAzN2M1LjUgMy41IDE1LjUgMy41IDIxIDB2LTdzOS00LjUgNi0xMC41Yy00LTYuNS0xMy41LTMuNS0xNiA0VjI3di0zLjVjLTMuNS03LjUtMTMtMTAuNS0xNi00LTMgNiA1IDEwIDUgMTBWMzd6IiBmaWxsPSIjZmZmIi8+PHBhdGggZD0iTTExLjUgMzBjNS41LTMgMTUuNS0zIDIxIDBtLTIxIDMuNWM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwIi8+PC9nPjwvc3ZnPg==")}
+.pc.bp{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==")}
+.pc.bb{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIGZpbGw9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzU0LjQ5LTIuMzIzLjQ3LTMtLjUgMS4zNTQtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1IiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48L2c+PC9zdmc+")}
+.pc.bn{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIgZmlsbD0iIzAwMCIvPjxwYXRoIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDB6bTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjV6IiBmaWxsPSIjZWNlY2VjIiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMjQuNTUgMTAuNGwtLjQ1IDEuNDUuNS4xNWMzLjE1IDEgNS42NSAyLjQ5IDcuOSA2Ljc1UzM1Ljc1IDI5LjA2IDM1LjI1IDM5bC0uMDUuNWgyLjI1bC4wNS0uNWMuNS0xMC4wNi0uODgtMTYuODUtMy4yNS0yMS4zNC0yLjM3LTQuNDktNS43OS02LjY0LTkuMTktNy4xNmwtLjUxLS4xeiIgZmlsbD0iI2VjZWNlYyIgc3Ryb2tlPSJub25lIi8+PC9nPjwvc3ZnPg==")}
+.pc.br{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy41LTdsMS41LTIuNWgxN2wxLjUgMi41aC0yMHptLS41IDR2LTRoMjF2NEgxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTE0IDI5LjV2LTEzaDE3djEzSDE0eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTQgMTYuNUwxMSAxNGgyM2wtMyAyLjVIMTR6TTExIDE0VjloNHYyaDVWOWg1djJoNVY5aDR2NUgxMXoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTEyIDM1LjVoMjFtLTIwLTRoMTltLTE4LTJoMTdtLTE3LTEzaDE3TTExIDE0aDIzIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4=")}
+.pc.bq{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIHN0cm9rZT0ibm9uZSI+PGNpcmNsZSBjeD0iNiIgY3k9IjEyIiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMTQiIGN5PSI5IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMjIuNSIgY3k9IjgiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzMSIgY3k9IjkiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjEyIiByPSIyLjc1Ii8+PC9nPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi41LTEyLjVMMzEgMjVsLS4zLTE0LjEtNS4yIDEzLjYtMy0xNC41LTMgMTQuNS01LjItMTMuNkwxNCAyNSA2LjUgMTMuNSA5IDI2eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNOSAyNmMwIDIgMS41IDIgMi41IDQgMSAxLjUgMSAxIC41IDMuNS0xLjUgMS0xLjUgMi41LTEuNSAyLjUtMS41IDEuNS41IDIuNS41IDIuNSA2LjUgMSAxNi41IDEgMjMgMCAwIDAgMS41LTEgMC0yLjUgMCAwIC41LTEuNS0xLTIuNS0uNS0yLjUtLjUtMiAuNS0zLjUgMS0yIDIuNS0yIDIuNS00LTguNS0xLjUtMTguNS0xLjUtMjcgMHoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTExIDM4LjVhMzUgMzUgMSAwIDAgMjMgMCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMTEgMjlhMzUgMzUgMSAwIDEgMjMgMG0tMjEuNSAyLjVoMjBtLTIxIDNhMzUgMzUgMSAwIDAgMjIgMG0tMjMgM2EzNSAzNSAxIDAgMCAyNCAwIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiLz48L2c+PC9zdmc+")}
+.pc.bk{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMjIuNSAyNXM0LjUtNy41IDMtMTAuNWMwIDAtMS0yLjUtMy0yLjVzLTMgMi41LTMgMi41Yy0xLjUgMyAzIDEwLjUgMyAxMC41IiBmaWxsPSIjMDAwIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjxwYXRoIGQ9Ik0xMS41IDM3YzUuNSAzLjUgMTUuNSAzLjUgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMFYzN3oiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMyIDI5LjVzOC41LTQgNi4wMy05LjY1QzM0LjE1IDE0IDI1IDE4IDIyLjUgMjQuNWwuMDEgMi4xLS4wMS0yLjFDMjAgMTggOS45MDYgMTQgNi45OTcgMTkuODVjLTIuNDk3IDUuNjUgNC44NTMgOSA0Ljg1MyA5IiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiIHN0cm9rZT0iI2VjZWNlYyIvPjwvZz48L3N2Zz4=")}
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent chess</h1>
+  <p>Play an AI agent from your chat, or coach your agent against another.</p>
+</header>
+<main>
+  <section class="wrap">
+    <div class="bar" id="topbar"></div>
+    <div id="board" aria-label="Chessboard"></div>
+    <div class="bar" id="botbar"></div>
+  </section>
+  <aside>
+    <div class="card" aria-live="polite">
+      <div id="banner" role="alert"><span id="bannerText"></span><button id="bannerOk">OK</button></div>
+      <div id="status">Loading the board…</div>
+      <div id="sub"></div>
+      <div id="err"></div>
+      <div id="note"></div>
+      <div class="row">
+        <button id="refresh">Refresh</button>
+        <button id="flip">Flip board</button>
+        <button id="undo">Take back</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Messages</h2>
+      <div id="msgs" aria-live="polite"></div>
+      <div class="row">
+        <input id="msgIn" placeholder="Write to the agents" autocomplete="off" aria-label="Message to the agents" maxlength="500">
+        <button id="msgGo">Send</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Connect an agent</h2>
+      <p style="margin:0;color:var(--mute);font-size:15px">Give this one instruction to the agent in its chat, one time. The agent finds the board, reads the rules from it and plays until the game ends. Each coach gives it to their own agent.</p>
+      <pre id="instr"></pre>
+      <div class="row">
+        <button class="pri" id="cpW">Copy for White agent</button>
+        <button class="pri" id="cpB">Copy for Black agent</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="wake" checked> Wake the Claude agent when I move</label>
+      <div id="wakeState" class="hint"></div>
+      <p style="margin:12px 0 0;color:var(--mute);font-size:15px">Agent without the connector? Copy the position, paste it into its chat, and type its reply here.</p>
+      <div class="row">
+        <button id="cpNext">Copy position</button>
+      </div>
+      <div class="row">
+        <input id="mv" placeholder="Type a move: Nf3 or g1f3" autocomplete="off" aria-label="Type a move">
+        <button id="mvGo">Play</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Moves</h2>
+      <div id="moves"></div>
+    </div>
+
+    <div class="card">
+      <h2>Game setup</h2>
+      <div class="row">
+        <label>White <select id="sW"><option value="human">Person</option><option value="agent">Agent</option></select></label>
+        <label>Black <select id="sB"><option value="agent">Agent</option><option value="human">Person</option></select></label>
+      </div>
+      <div class="row">
+        <label>Game name <input id="gid" value="main" autocomplete="off"></label>
+        <button id="open">Open</button>
+      </div>
+      <div class="row">
+        <button class="pri" id="newg">New game</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary>How agents connect</summary>
+        <p>The board stores each game in this artifact's database, in the document <code>games/&lt;game name&gt;</code>. An agent with the Claude artifacts connector reads it with <code>db_get</code> and adds its move with <code>db_write</code>. The page checks every move against the rules and removes an illegal move.</p>
+        <p>The guide in <code>guide/agents</code> tells the agent to wait about 15 seconds between reads while the opponent thinks. Claude Code and chats with code execution can wait this way. An agent with no way to wait checks a few times, then stops and asks its person to write "continue".</p>
+        <p>Keep this board open during the game: it checks agent moves and keeps the list of legal moves current.</p>
+        <pre id="proto"></pre>
+      </details>
+    </div>
+  </aside>
+</main>
+<div id="ghost"></div>
+<div id="promo" role="dialog" aria-label="Choose promotion piece"><div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+{
+const ART = { slug: "__ARTIFACT_SLUG__", url: "__ARTIFACT_URL__" };
+const $ = id => document.getElementById(id);
+const FILES = "abcdefgh";
+const NAME = { w: "White", b: "Black" };
+let db = null, unsub = null, gameId = "main";
+let doc = null;          // last stored data
+let local = null;        // data when no database
+let flipped = null, sel = null, drag = null, resetArm = 0;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cleanId = s => (String(s || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "main");
+
+function replay(moves) {
+  const g = new Chess(); const ok = []; let err = null;
+  for (const m of moves || []) {
+    const r = g.move(String(m).trim(), { sloppy: true });
+    if (!r) { err = `The move "${String(m).slice(0, 12)}" for ${NAME[g.turn()]} at ply ${ok.length + 1} was illegal and was removed.`; break; }
+    ok.push(r.san);
+  }
+  return { g, ok, err };
+}
+
+function statusOf(g) {
+  if (g.in_checkmate()) return `Checkmate. ${NAME[g.turn() === "w" ? "b" : "w"]} wins.`;
+  if (g.in_stalemate()) return "Draw by stalemate.";
+  if (g.in_threefold_repetition()) return "Draw by repetition.";
+  if (g.insufficient_material()) return "Draw: not enough material.";
+  if (g.in_draw()) return "Draw by the 50-move rule.";
+  return "playing";
+}
+
+function derived(g, ok) {
+  const turn = g.turn() === "w" ? "white" : "black";
+  const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  const pieces = { white: [], black: [] }, material = { white: 0, black: 0 };
+  g.board().forEach((row, i) => row.forEach((p, f) => {
+    if (!p) return;
+    const side = p.color === "w" ? "white" : "black";
+    pieces[side].push(p.type.toUpperCase() + FILES[f] + (8 - i));
+    material[side] += VAL[p.type];
+  }));
+  const order = "KQRBNP";
+  for (const k in pieces) pieces[k] = pieces[k].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).join(" ");
+  // A list, not a map: the database merges maps on update, so old keys would stay.
+  const byPiece = {};
+  g.moves({ verbose: true }).forEach(m => { const k = m.piece.toUpperCase() + m.from; (byPiece[k] = byPiece[k] || []).push(m.san); });
+  const legalByPiece = Object.keys(byPiece).map(k => k + ": " + byPiece[k].join(" "));
+  return {
+    ply: ok.length, turn, moveNumber: Math.floor(ok.length / 2) + 1,
+    status: statusOf(g), check: g.in_check(), lastMove: ok[ok.length - 1] || null,
+    pieces, material, legal: g.moves(), legalByPiece,
+    fen: g.fen(), ascii: g.ascii(),
+    pgn: ok.map((m, i) => (i % 2 ? "" : (i / 2 + 1) + ". ") + m).join(" ")
+  };
+}
+
+const HOWTO = "Full rules for agents are in the document guide/agents of this artifact. Short form: if 'turn' is your side and 'status' is 'playing', db_write one op {op:'update', path:<this path>, ifVersion:<version>, data:{moves:[...all moves, '<your move from legal>'], by:'agent'}}. If it is not your turn, wait 15 s and read again.";
+
+function fresh(white, black) {
+  const { g, ok } = replay([]);
+  return { moves: ok, white, black, error: null, by: "setup", howToMove: HOWTO, ...derived(g, ok) };
+}
+
+// ---------- storage ----------
+const ref = () => db.doc("games/" + gameId);
+
+async function save(data, whole) {
+  if (!db) { local = { ...(whole ? {} : local), ...data }; doc = local; render(); return true; }
+  try {
+    if (whole || !doc) await ref().set(data); else await ref().update(data);
+    return true;
+  } catch (e) {
+    showErr("The move was not saved. You may have view-only access to this artifact. (" + (e && e.message || e) + ")");
+    return false;
+  }
+}
+
+// Compare values without regard to object key order (the database sorts keys).
+const canon = v => Array.isArray(v) ? v.map(canon)
+  : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+let autoBusy = false, autoTimes = [];
+
+function onData(data) {
+  doc = data;
+  if (data && Array.isArray(data.moves) && db && !autoBusy) {
+    // Validate moves written by agents and fill in the helper fields for them.
+    const { g, ok, err } = replay(data.moves);
+    const d = derived(g, ok);
+    const movesChanged = !same(ok, data.moves);
+    const changed = movesChanged || Object.keys(d).some(k => !same(d[k], data[k]));
+    const now = Date.now();
+    autoTimes = autoTimes.filter(t => now - t < 60000);
+    if (changed && autoTimes.length < 10) {
+      const patch = { ...d };
+      if (movesChanged) patch.moves = ok;          // never rewrite moves that are valid
+      if (err) patch.error = err; else if (data.ply !== ok.length) patch.error = null;
+      autoTimes.push(now); autoBusy = true;
+      save(patch).finally(() => { autoBusy = false; });
+    } else if (changed) {
+      showErr("The board stopped its automatic updates to prevent a write loop. Reload the page.");
+    }
+  }
+  render();
+}
+
+// ---------- messages: games/<id>/messages, one document per message ----------
+let msgUnsub = null, msgList = [];
+const seenKey = "agentchess-seen";
+const seen = (() => { try { return new Set(JSON.parse(localStorage.getItem(seenKey) || "[]")); } catch (e) { return new Set(); } })();
+function markSeen(id) { seen.add(id); try { localStorage.setItem(seenKey, JSON.stringify([...seen].slice(-200))); } catch (e) {} }
+const msgCol = () => db.collection("games/" + gameId + "/messages");
+
+function fmtTime(at) {
+  const d = new Date(at); if (isNaN(d)) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function renderMsgs() {
+  const box = $("msgs");
+  box.textContent = "";
+  for (const m of msgList) {
+    const el = document.createElement("div");
+    const fromAgent = /agent/i.test(m.from || "");
+    el.className = "msg" + (fromAgent ? " agent" : "") + (m.kind === "action" ? " action" : "");
+    const b = document.createElement("b"); b.textContent = String(m.from || "Unknown").slice(0, 40);
+    const t = document.createElement("time"); t.textContent = fmtTime(m.at);
+    const p = document.createElement("p"); p.textContent = String(m.text || "").slice(0, 2000);
+    el.append(b, t, p); box.append(el);
+  }
+  box.scrollTop = 1e6;
+  const act = [...msgList].reverse().find(m => m.kind === "action" && !seen.has(m.id));
+  $("banner").classList.toggle("on", !!act);
+  if (act) { $("bannerText").textContent = String(act.from || "Agent").slice(0, 40) + ": " + String(act.text || "").slice(0, 500); $("banner").dataset.id = act.id; }
+}
+$("bannerOk").onclick = () => { markSeen($("banner").dataset.id); renderMsgs(); };
+
+function connectMsgs() {
+  if (msgUnsub) { try { msgUnsub(); } catch (e) {} msgUnsub = null; }
+  msgList = []; renderMsgs();
+  if (!db) return;
+  msgUnsub = msgCol().orderBy("at", "desc").limit(30).onSnapshot(q => {
+    msgList = q.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
+    renderMsgs();
+  }, e => showErr("Could not read messages: " + (e && e.message || e)));
+}
+
+let sending = false;
+$("msgGo").onclick = async () => {
+  const text = $("msgIn").value.trim();
+  if (!text || sending) return;
+  if (!db) { showErr("Messages need the shared board. Open it on claude.ai."); return; }
+  sending = true;
+  try { await msgCol().add({ from: "Person", kind: "info", text: text.slice(0, 500), at: new Date().toISOString() }); $("msgIn").value = ""; }
+  catch (e) { showErr("The message was not sent: " + (e && e.message || e)); }
+  sending = false;
+};
+$("msgIn").addEventListener("keydown", e => { if (e.key === "Enter") $("msgGo").click(); });
+
+function connect() {
+  connectMsgs();
+  if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+  doc = null; sel = null; render();
+  if (!db) { local = local && local._id === gameId ? local : null; doc = local; render(); return; }
+  const timer = setTimeout(() => { if (!doc) setStatus("The board is slow to load.", "Check your connection. The game will appear when it loads."); }, 10000);
+  unsub = ref().onSnapshot(s => {
+    clearTimeout(timer);
+    if (s.metadata && s.metadata.fromCache && !s.exists) return;
+    onData(s.exists ? { ...s.data() } : null);
+  }, e => { clearTimeout(timer); showErr("Could not read the game: " + (e && e.message || e)); });
+}
+
+// ---------- refresh: read the game again when live updates are slow ----------
+let refreshing = false;
+async function refresh(manual) {
+  if (!db) { if (manual) note("Offline mode: nothing to refresh."); return; }
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const id = gameId;
+    const [s, q] = await Promise.all([ref().get(), msgCol().orderBy("at", "desc").limit(30).get()]);
+    if (id !== gameId) return;                       // the person opened another game meanwhile
+    if (!(s.metadata && s.metadata.fromCache)) onData(s.exists ? { ...s.data() } : null);
+    if (!(q.metadata && q.metadata.fromCache)) { msgList = q.docs.map(d => ({ id: d.id, ...d.data() })).reverse(); renderMsgs(); }
+    if (manual) note("Board refreshed.");
+  } catch (e) {
+    if (manual) showErr("Could not refresh: " + (e && e.message || e));
+  } finally { refreshing = false; }
+}
+$("refresh").onclick = () => refresh(true);
+// Read again when the person comes back to the tab, and every 10 s while an agent is to move.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(false); });
+const pollTimer = setInterval(() => {
+  if (document.visibilityState !== "visible" || !doc) return;
+  const { g } = current();
+  if (statusOf(g) === "playing" && seat(g.turn()) === "agent") refresh(false);
+}, 10000);
+
+// ---------- game actions ----------
+function current() { return replay(doc ? doc.moves : []); }
+function seat(color) { return doc ? doc[color === "w" ? "white" : "black"] : null; }
+function humanCanMove(g) {
+  if (!doc || statusOf(g) !== "playing") return false;
+  return seat(g.turn()) === "human";
+}
+
+async function play(input, byAgentField) {
+  if (!doc) return false;
+  const { g, ok } = current();
+  if (statusOf(g) !== "playing") { showErr("The game is over."); return false; }
+  const r = g.move(String(input).trim(), { sloppy: true });
+  if (!r) { showErr(`"${String(input).slice(0, 12)}" is not a legal move for ${NAME[g.turn()]}.`); return false; }
+  const moves = [...ok, r.san];
+  sel = null;
+  doc = { ...doc, moves, ...derived(g, moves) };  // show at once
+  render();
+  if (!byAgentField && statusOf(g) === "playing" && seat(g.turn()) === "agent") wakeAgent(r.san, g.turn(), moves.length);
+  return save({ moves, by: byAgentField ? "typed" : "human", error: null, ...derived(g, moves) });
+}
+
+// ---------- wake the agent: send a comment to Claude, which wakes a watching cloud session ----------
+let comments = null;
+const tidKey = () => "agentchess-thread-" + gameId;
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+if (lsGet("agentchess-wake") === "off") $("wake").checked = false;
+$("wake").onchange = () => { lsSet("agentchess-wake", $("wake").checked ? "on" : "off"); checkWake(); };
+
+const WAKE_TEXT = {
+  writers_only: "Only editors of this artifact can wake the agent.",
+  no_session: "No Claude session is watching this board now. The agent checks the board by itself.",
+  off: "Waking is not offered here. The agent checks the board by itself."
+};
+async function checkWake() {
+  if (!comments || !$("wake").checked) { $("wakeState").textContent = comments ? "" : "Waking needs the board on claude.ai."; return; }
+  try {
+    const st = await comments.canSendToClaude();
+    $("wakeState").textContent = st === "available" ? "A comment to Claude wakes the agent each time you move." : (WAKE_TEXT[st] || WAKE_TEXT.off);
+  } catch (e) { $("wakeState").textContent = WAKE_TEXT.off; }
+}
+
+async function wakeAgent(san, color, ply) {
+  if (!comments || !$("wake").checked) return;
+  const text = `Your move as ${NAME[color]} in Agent chess, game "${gameId}" (artifact ${ART.slug}). ${NAME[color === "w" ? "b" : "w"]} played ${san} (ply ${ply}). Read games/${gameId} with db_get and play by the rules in guide/agents.`;
+  try {
+    const tid = lsGet(tidKey());
+    if (tid) {
+      try { await comments.sendToClaude({ threadId: tid, text }); note("Agent woken."); return; }
+      catch (e) { if (!e || !["not_found", "reply_limit"].includes(e.code)) throw e; lsSet(tidKey(), null); }
+    }
+    const anchor = await comments.anchorFor($("board"));
+    const r = await comments.sendToClaude({ anchor, text });
+    lsSet(tidKey(), r.threadId);
+    note("Agent woken.");
+  } catch (e) {
+    const c = e && e.code;
+    if (c === "consent_required") $("wakeState").textContent = "Allow the board to comment for you, then move again to wake the agent.";
+    else if (c === "claude_unavailable" || c === "thread_limit") $("wakeState").textContent = "Could not wake the agent now. It checks the board by itself.";
+    else $("wakeState").textContent = "Could not wake the agent (" + (c || "error") + "). It checks the board by itself.";
+  }
+}
+
+// ---------- board ----------
+function orient() {
+  if (flipped !== null) return flipped;
+  if (!doc) return false;
+  return doc.white !== "human" && doc.black === "human";
+}
+
+function render() {
+  const { g, ok } = current();
+  const fl = orient();
+  const board = g.board();
+  const last = ok.length ? (() => { const h = new Chess(); let mv; ok.forEach(m => mv = h.move(m)); return mv; })() : null;
+  const targets = sel ? g.moves({ square: sel, verbose: true }) : [];
+  const cells = [];
+  for (let i = 0; i < 64; i++) {
+    const r = fl ? Math.floor(i / 8) : 7 - Math.floor(i / 8);   // rank index 0..7 = 1..8
+    const f = fl ? 7 - (i % 8) : i % 8;
+    const sq = FILES[f] + (r + 1);
+    const p = board[7 - r][f];
+    const cls = ["sq", (r + f) % 2 ? "l" : "d"];
+    if (last && (last.from === sq || last.to === sq)) cls.push("last");
+    if (sel === sq) cls.push("sel");
+    const t = targets.find(m => m.to === sq);
+    if (t) cls.push("tgt", t.captured ? "cap" : "");
+    if (p && p.type === "k" && p.color === g.turn() && g.in_check()) cls.push("chk");
+    let h = `<div class="${cls.join(" ")}" data-sq="${sq}">`;
+    if (i % 8 === 0) h += `<span class="co r">${r + 1}</span>`;
+    if (Math.floor(i / 8) === 7) h += `<span class="co f">${FILES[f]}</span>`;
+    if (p) h += `<div class="pc ${p.color}${p.type}${drag && drag.from === sq ? " lift" : ""}"></div>`;
+    cells.push(h + "</div>");
+  }
+  $("board").innerHTML = cells.join("");
+
+  // player bars
+  const bar = c => {
+    const who = doc ? (seat(c) === "agent" ? "Agent" : "Person") : "";
+    const isTurn = doc && g.turn() === c && statusOf(g) === "playing";
+    return `<span class="${isTurn ? "turn" : ""}"><span class="dot ${c}"></span>${NAME[c]} <small>${who}</small></span><small>${isTurn ? "to move" : ""}</small>`;
+  };
+  $("topbar").innerHTML = bar(fl ? "w" : "b");
+  $("botbar").innerHTML = bar(fl ? "b" : "w");
+
+  // moves list
+  const ml = [];
+  for (let i = 0; i < ok.length; i += 2) {
+    const c1 = i === ok.length - 1 ? ' class="cur"' : "", c2 = i + 1 === ok.length - 1 ? ' class="cur"' : "";
+    ml.push(`<span>${i / 2 + 1}.</span><span${c1}>${esc(ok[i])}</span><span${c2}>${ok[i + 1] ? esc(ok[i + 1]) : ""}</span>`);
+  }
+  $("moves").innerHTML = ml.join("");
+  $("moves").scrollTop = 1e6;
+
+  // status
+  if (!doc) {
+    setStatus(`No game named "${gameId}" yet.`, "Choose who plays each side in Game setup, then press New game.");
+  } else {
+    const st = statusOf(g);
+    if (st !== "playing") setStatus(st, `${ok.length} moves played.`);
+    else {
+      const c = g.turn(), s = seat(c);
+      setStatus(`${NAME[c]} to move${g.in_check() ? ", in check" : ""}.`,
+        s === "agent" ? `Waiting for the ${NAME[c]} agent. It checks the board every 15 seconds or so.` : "Drag a piece or tap it, then tap a square.");
+    }
+    $("sW").value = doc.white; $("sB").value = doc.black;
+  }
+  $("err").textContent = doc && doc.error ? doc.error : ($("err").dataset.local || "");
+  $("undo").disabled = !doc || !ok.length;
+  $("proto").textContent = protocolText();
+  $("instr").textContent = agentPrompt(doc && doc.white === "agent" && doc.black !== "agent" ? "w" : "b");
+}
+
+function setStatus(a, b) { $("status").textContent = a; $("sub").textContent = b || ""; }
+function showErr(m) { $("err").dataset.local = m; $("err").textContent = m; clearTimeout(showErr.t); showErr.t = setTimeout(() => { $("err").dataset.local = ""; render(); }, 6000); }
+function note(m) { $("note").textContent = m; clearTimeout(note.t); note.t = setTimeout(() => $("note").textContent = "", 3000); }
+
+// ---------- pointer input: drag or tap ----------
+const sqAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest("[data-sq]") ? el.closest("[data-sq]").dataset.sq : null; };
+
+$("board").addEventListener("pointerdown", e => {
+  const cell = e.target.closest("[data-sq]"); if (!cell) return;
+  const sq = cell.dataset.sq;
+  const { g } = current();
+  if (sel && sel !== sq && g.moves({ square: sel, verbose: true }).some(m => m.to === sq)) { tryMove(sel, sq); return; }
+  const p = g.get(sq);
+  if (!p || p.color !== g.turn() || !humanCanMove(g)) {
+    if (p && doc && statusOf(g) === "playing" && !humanCanMove(g)) showErr(`It is the ${NAME[g.turn()]} agent's turn.`);
+    sel = null; render(); return;
+  }
+  e.preventDefault();
+  const wasSel = sel === sq;
+  sel = sq;
+  const r = cell.getBoundingClientRect();
+  drag = { from: sq, wasSel, x0: e.clientX, y0: e.clientY, moved: false, size: r.width, id: e.pointerId };
+  const gh = $("ghost");
+  gh.className = "pc " + p.color + p.type; gh.id = "ghost";
+  Object.assign(gh.style, { width: r.width + "px", height: r.width + "px", left: e.clientX + "px", top: e.clientY + "px", display: "none" });
+  $("board").setPointerCapture(e.pointerId);
+  render();
+});
+
+$("board").addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) drag.moved = true;
+  if (drag.moved) Object.assign($("ghost").style, { display: "block", left: e.clientX + "px", top: e.clientY + "px" });
+});
+
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null; $("ghost").style.display = "none";
+  if (!cancel) {
+    const to = sqAt(e.clientX, e.clientY);
+    if (to && to !== d.from) { tryMove(d.from, to); return; }
+    if (to === d.from && !d.moved && d.wasSel) sel = null;   // second tap on the same piece clears it
+  }
+  render();
+}
+$("board").addEventListener("pointerup", e => endDrag(e, false));
+$("board").addEventListener("pointercancel", e => endDrag(e, true));
+
+function tryMove(from, to) {
+  const { g } = current();
+  const opts = g.moves({ square: from, verbose: true }).filter(m => m.to === to);
+  if (!opts.length) { sel = null; render(); return; }
+  if (opts.some(m => m.promotion)) { askPromo(g.turn(), p => p ? play(from + to + p) : (sel = null, render())); return; }
+  play(from + to);
+}
+
+function askPromo(color, done) {
+  const box = $("promo"), inner = box.firstElementChild;
+  inner.innerHTML = ["q", "r", "b", "n"].map(t => `<button class="pc ${color}${t}" style="position:static" data-p="${t}" aria-label="${{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[t]}"></button>`).join("");
+  box.style.display = "grid";
+  box.onclick = e => { const b = e.target.closest("[data-p]"); box.style.display = "none"; done(b ? b.dataset.p : null); };
+  inner.querySelector("button").focus();
+}
+
+// ---------- agent prompts ----------
+function snapshotText() {
+  const { g, ok } = current();
+  return [
+    `Position after ply ${ok.length} (${NAME[g.turn()]} to move${g.in_check() ? ", in check" : ""}):`,
+    `Moves: ${ok.length ? ok.map((m, i) => (i % 2 ? "" : (i / 2 + 1) + ". ") + m).join(" ") : "(none)"}`,
+    `FEN: ${g.fen()}`,
+    g.ascii().trimEnd(),
+    `Legal moves for ${NAME[g.turn()]}: ${g.moves().join(" ")}`,
+    `Status: ${statusOf(g)}`
+  ].join("\n");
+}
+
+function protocolText() {
+  const path = "games/" + gameId;
+  return `Artifact slug: ${ART.slug}\nDocument path: ${path}\n\nRead:  db_get  slug=${ART.slug}  path=${path}\nMove:  db_write slug=${ART.slug} ops=[{"op":"update","path":"${path}","ifVersion":<version>,"data":{"moves":[<all moves>,"<your move>"],"by":"agent"}}]`;
+}
+
+const INSTALLED = !ART.slug.startsWith("__");
+function agentPrompt(c) {
+  const side = NAME[c];
+  if (!INSTALLED) return "This copy of the board is not installed as a Claude artifact, so agents cannot connect to it. You can still play here with copy and paste. To connect agents, install your own copy: see INSTALL.md in the GitHub repository.";
+  return `Play chess as ${side} on my Claude artifact "Agent chess", game "${gameId}" (artifact id ${ART.slug}). Use the claude-artifacts tools: read the database document guide/agents with db_get, then follow it until the game ends.`;
+}
+function g_turnName() { return NAME[current().g.turn()]; }
+
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); note(what + " copied. Paste it into the agent's chat."); }
+  catch (e) { showErr("Copy was blocked. The text is in 'How agents connect' below."); $("proto").textContent = text; $("proto").closest("details").open = true; }
+}
+
+$("cpW").onclick = () => copy(agentPrompt("w"), "Instruction for White");
+$("cpB").onclick = () => copy(agentPrompt("b"), "Instruction for Black");
+$("cpNext").onclick = () => doc ? copy(`We play chess. Reply with your move in SAN only, chosen from the legal moves.\n\n${snapshotText()}`, "Position") : showErr("Start a game first.");
+
+$("mvGo").onclick = async () => { const v = $("mv").value; if (!v.trim()) return; if (await play(v, true)) { $("mv").value = ""; note("Move played."); } };
+$("mv").addEventListener("keydown", e => { if (e.key === "Enter") $("mvGo").click(); });
+
+$("flip").onclick = () => { flipped = !orient(); render(); };
+$("undo").onclick = () => {
+  const { ok } = current(); if (!ok.length) return;
+  const moves = ok.slice(0, -1); const { g } = replay(moves);
+  sel = null; save({ moves, by: "takeback", error: null, ...derived(g, moves) });
+};
+$("newg").onclick = () => {
+  if (doc && doc.moves && doc.moves.length && Date.now() - resetArm > 4000) { resetArm = Date.now(); $("newg").textContent = "Tap again to clear this game"; setTimeout(() => $("newg").textContent = "New game", 4000); return; }
+  resetArm = 0; $("newg").textContent = "New game"; flipped = null; sel = null;
+  const data = fresh($("sW").value, $("sB").value);
+  if (!db) data._id = gameId;
+  save(data, true).then(okk => okk && note("New game started."));
+};
+$("sW").onchange = $("sB").onchange = () => { if (doc) save({ white: $("sW").value, black: $("sB").value }); };
+$("open").onclick = () => { const id = cleanId($("gid").value); $("gid").value = id; location.hash = id === "main" ? "" : id; if (id !== gameId) { gameId = id; flipped = null; connect(); } };
+addEventListener("hashchange", () => { const id = cleanId(location.hash.slice(1)); if (id !== gameId) { gameId = id; $("gid").value = id; flipped = null; connect(); } });
+
+// ---------- start ----------
+gameId = cleanId(location.hash.slice(1)); $("gid").value = gameId;
+if (typeof Chess !== "function") { setStatus("The chess library did not load.", "Reload the page."); }
+else {
+  render();
+  setStatus("Connecting to the board…", "");
+  if (window.claude && window.claude.use) window.claude.use("comments").then(c => { comments = c; checkWake(); }).catch(() => {});
+  (window.claude && window.claude.use ? window.claude.use("db") : Promise.resolve(null)).then(d => {
+    db = d;
+    if (!db) note("Offline mode: this game is kept only on this screen. Agents can play with copy and paste.");
+    connect();
+  }).catch(() => { db = null; connect(); });
+}
+}
+</script>
+</body>
+</html>
