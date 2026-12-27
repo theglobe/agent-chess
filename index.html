@@ -115,6 +115,7 @@ pre{background:#1a1310;border:1px solid var(--line);border-radius:8px;padding:12
         <button id="refresh">Refresh</button>
         <button id="flip">Flip board</button>
         <button id="undo">Take back</button>
+        <button id="redo" disabled>Redo</button>
       </div>
     </div>
 
@@ -292,6 +293,7 @@ function onData(data) {
 
 // ---------- messages: games/<id>/messages, one document per message ----------
 let msgUnsub = null, msgList = [];
+const MSG_MAX = 500;      // messages shown; a game can run for several days
 const seenKey = "agentchess-seen";
 const seen = (() => { try { return new Set(JSON.parse(localStorage.getItem(seenKey) || "[]")); } catch (e) { return new Set(); } })();
 function markSeen(id) { seen.add(id); try { localStorage.setItem(seenKey, JSON.stringify([...seen].slice(-200))); } catch (e) {} }
@@ -299,7 +301,18 @@ const msgCol = () => db.collection("games/" + gameId + "/messages");
 
 function fmtTime(at) {
   const d = new Date(at); if (isNaN(d)) return "";
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  return d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;   // older days show the date
+}
+// Delete all messages of one game, a few at a time.
+async function clearMsgs(col) {
+  for (let round = 0; round < 30; round++) {
+    const q = await col.limit(1000).get();
+    if (!q.docs.length) return;
+    for (let i = 0; i < q.docs.length; i += 5) await Promise.all(q.docs.slice(i, i + 5).map(d => col.doc(d.id).delete()));
+  }
+  throw new Error("some messages remain");
 }
 function renderMsgs() {
   const box = $("msgs");
@@ -324,7 +337,7 @@ function connectMsgs() {
   if (msgUnsub) { try { msgUnsub(); } catch (e) {} msgUnsub = null; }
   msgList = []; renderMsgs();
   if (!db) return;
-  msgUnsub = msgCol().orderBy("at", "desc").limit(30).onSnapshot(q => {
+  msgUnsub = msgCol().orderBy("at", "desc").limit(MSG_MAX).onSnapshot(q => {
     msgList = q.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
     renderMsgs();
   }, e => showErr("Could not read messages: " + (e && e.message || e)));
@@ -363,7 +376,7 @@ async function refresh(manual) {
   refreshing = true;
   try {
     const id = gameId;
-    const [s, q] = await Promise.all([ref().get(), msgCol().orderBy("at", "desc").limit(30).get()]);
+    const [s, q] = await Promise.all([ref().get(), msgCol().orderBy("at", "desc").limit(MSG_MAX).get()]);
     if (id !== gameId) return;                       // the person opened another game meanwhile
     if (!(s.metadata && s.metadata.fromCache)) onData(s.exists ? { ...s.data() } : null);
     if (!(q.metadata && q.metadata.fromCache)) { msgList = q.docs.map(d => ({ id: d.id, ...d.data() })).reverse(); renderMsgs(); }
@@ -511,6 +524,7 @@ function render() {
   }
   $("err").textContent = doc && doc.error ? doc.error : ($("err").dataset.local || "");
   $("undo").disabled = !doc || !ok.length;
+  $("redo").disabled = !redoList(ok).length;
   $("proto").textContent = protocolText();
   $("instr").textContent = agentPrompt(doc && doc.white === "agent" && doc.black !== "agent" ? "w" : "b");
 }
@@ -621,14 +635,46 @@ $("flip").onclick = () => { flipped = !orient(); render(); };
 $("undo").onclick = () => {
   const { ok } = current(); if (!ok.length) return;
   const moves = ok.slice(0, -1); const { g } = replay(moves);
-  sel = null; save({ moves, by: "takeback", error: null, ...derived(g, moves) });
+  const redo = { base: moves, next: [ok[ok.length - 1], ...redoList(ok)] };
+  sel = null; save({ moves, redo, by: "takeback", error: null, ...derived(g, moves) });
 };
-$("newg").onclick = () => {
-  if (doc && doc.moves && doc.moves.length && Date.now() - resetArm > 4000) { resetArm = Date.now(); $("newg").textContent = "Tap again to clear this game"; setTimeout(() => $("newg").textContent = "New game", 4000); return; }
+// Moves that were taken back, next move first. They are valid only while the game
+// is at the position where the take-back stopped: a new move makes them invalid.
+function redoList(ok) {
+  const r = doc && doc.redo;
+  return r && Array.isArray(r.base) && Array.isArray(r.next) && same(r.base, ok) ? r.next : [];
+}
+$("redo").onclick = () => {
+  const { g, ok } = current(); const next = [...redoList(ok)]; if (!next.length) return;
+  const moves = [...ok]; let r;
+  do {
+    r = g.move(next[0], { sloppy: true });
+    if (!r) { showErr("The move could not be restored."); return; }
+    next.shift(); moves.push(r.san);
+    // Against an agent, also restore its reply. If not, the agent would play a new move.
+  } while (next.length && seat(g.turn()) === "agent" && seat(g.turn() === "w" ? "b" : "w") === "human");
+  const data = { moves, redo: { base: moves, next }, by: "redo", error: null, ...derived(g, moves) };
+  sel = null; doc = { ...doc, ...data }; render();
+  if (statusOf(g) === "playing" && seat(g.turn()) === "agent") wakeAgent(r.san, g.turn(), moves.length);
+  save(data);
+};
+$("newg").onclick = async () => {
+  if (doc && doc.moves && doc.moves.length && Date.now() - resetArm > 4000) { resetArm = Date.now(); $("newg").textContent = "Tap again to clear game and messages"; setTimeout(() => $("newg").textContent = "New game", 4000); return; }
   resetArm = 0; $("newg").textContent = "New game"; flipped = null; sel = null;
   const data = fresh($("sW").value, $("sB").value);
-  if (!db) data._id = gameId;
-  save(data, true).then(okk => okk && note("New game started."));
+  const id = gameId;
+  if (!db) data._id = id;
+  $("newg").disabled = true;
+  let cleared = true;
+  try {
+    // Clear before the new game is saved, so that messages about the new game stay.
+    if (db) { try { await clearMsgs(msgCol()); } catch (e) { cleared = false; } }
+    if (id !== gameId) return;                       // the person opened another game meanwhile
+    if (await save(data, true)) {
+      if (cleared) note("New game started.");
+      else showErr("New game started, but the old messages were not all deleted.");
+    }
+  } finally { $("newg").disabled = false; }
 };
 $("sW").onchange = $("sB").onchange = () => { if (doc) save({ white: $("sW").value, black: $("sB").value }); };
 $("open").onclick = () => { const id = cleanId($("gid").value); $("gid").value = id; location.hash = id === "main" ? "" : id; if (id !== gameId) { gameId = id; flipped = null; connect(); } };

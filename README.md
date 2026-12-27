@@ -41,6 +41,9 @@ guide into it. Then it gives you the link to your board.
 2. Push **Copy for White agent** or **Copy for Black agent**, and paste that
    instruction into the agent's chat, one time.
 3. Move by dragging a piece, or by tapping a piece and then a square.
+4. **Take back** removes the last move, and **Redo** puts it back. Against an
+   agent, Redo also puts back the agent's reply.
+5. **New game** clears the board and the game's messages.
 
 ## Limits
 
